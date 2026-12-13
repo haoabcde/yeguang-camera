@@ -341,9 +341,7 @@ final class HandwritingOcr implements AutoCloseable {
             OnnxTensor output = (OnnxTensor) result.get(0);
             long[] shape = output.getInfo().getShape();
             if (shape.length != 4 || shape[0] != 1 || shape[1] != 1) throw new IOException("手写检测结果无效");
-            FloatBuffer buffer = output.getFloatBuffer();
-            float[] scores = new float[buffer.remaining()];
-            buffer.get(scores);
+            float[] scores = ChineseOcr.scoreArray(output.getFloatBuffer());
             return DBPostProcessor.INSTANCE.process(scores, shape, .3f, .6f, 1.5f, 1000, false, "fast", "quad",
                     source.rows(), source.cols());
         }

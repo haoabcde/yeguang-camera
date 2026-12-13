@@ -202,7 +202,13 @@ final class ScanStore {
         return json != null && json.getLong("revision") != document.revision ? json : null;
     }
 
-    private JSONObject readReview(ScanDocument document, String review) throws IOException, JSONException {
+    // The library needs only the presence and recency of drafts, not their
+    // potentially very large cell arrays. Validate content/revision on open.
+    long reviewModified(ScanDocument document, String review) {
+        return atomic(document.id, review + ".json").getBaseFile().lastModified();
+    }
+
+    JSONObject readReview(ScanDocument document, String review) throws IOException, JSONException {
         AtomicFile data = atomic(document.id, review + ".json");
         return data.getBaseFile().isFile() ? read(data) : null;
     }

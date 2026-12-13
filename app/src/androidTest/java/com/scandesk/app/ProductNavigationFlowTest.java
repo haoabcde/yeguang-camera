@@ -82,6 +82,44 @@ public final class ProductNavigationFlowTest {
         }
     }
 
+    @Test public void recentDraftOpensCorrectedTextDirectlyAndBackReturnsHome() throws Exception {
+        List<String> text = List.of("保留人工校对后的文字", "原件第二页");
+        store.saveReview(source, ScanRecognition.WORD, new ScanRecognition.WordDraft(text).json());
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            tap("校对文字，" + source.name);
+            node(item -> item.isEditable() && exact(item, text.get(0)), "原有校对稿");
+            tap("返回");
+            node(item -> exact(item, "拍照扫描"), "返回首页");
+            assertEquals(text, ScanRecognition.WordDraft.from(store.loadReview(source, ScanRecognition.WORD)).pages);
+        }
+    }
+
+    @Test public void recentDraftKeepsOutdatedSourceWarning() throws Exception {
+        store.saveReview(source, ScanRecognition.WORD, new ScanRecognition.WordDraft(List.of("旧内容", "二")).json());
+        store.save(source.withPages(List.of(source.pages.get(0).rotate(), source.pages.get(1))));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            tap("校对文字，" + source.name);
+            node(item -> exact(item, "原图已更新"), "不自动替换旧校对稿");
+            tap("取消");
+            node(item -> exact(item, "拍照扫描"), "留在首页");
+        }
+    }
+
+    @Test public void allFilesResetsFiltersAndExportShowsPageScopeInOneSheet() throws Exception {
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            tap("文件");
+            tap("已导出");
+            tap("首页");
+            tap("查看全部");
+            tap(row(source));
+            tap("导出");
+            node(item -> exact(item, "全部 2 页 · 保存为一份 PDF"), "PDF 页数");
+            node(item -> exact(item, "仅第 1 页 · 保存为图片"), "图片页码");
+            node(item -> String.valueOf(item.getContentDescription()).startsWith("PDF · A4 纸张，"), "PDF 格式");
+            node(item -> String.valueOf(item.getContentDescription()).startsWith("JPG，"), "图片格式");
+        }
+    }
+
     @Test public void extractingOnlySecondPageLeavesOriginalAndItsDraftIntact() throws Exception {
         List<String> originalText = List.of("第一页人工修订", "第二页人工修订");
         store.saveReview(source, ScanRecognition.WORD, new ScanRecognition.WordDraft(originalText).json());

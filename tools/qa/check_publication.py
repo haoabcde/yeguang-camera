@@ -20,6 +20,9 @@ REVIEWED_BINARY = {
     "app/src/androidTest/assets/printed-table.jpg": "77c587da555fd2dd01f308cb49b3dd6ebcd98a04fe64259b3e8b6201dd99b0b6",
     "app/src/main/res/drawable-nodpi/yeguang_launcher_art.png": "539c2bf227c6ed00569a8b585573bacd384fc68ca2898991f7348bb6c8a1745f",
     "design/yeguang-app-icon.png": "59be67a127eb57ca753a354f91142e9b192af1746cacc00b77e2ab38f64a7a1f",
+    "docs/images/scan-corners.png": "b411aec9ac26475276a3d49ab9857134cc1a8961fe3452c0cc6a6f81aa9a2218",
+    "docs/images/scan-enhanced.png": "46f0e12a57b4d9f779328f3386ba247e0db4e2672aaaa331d8a3fb81ba3b0b99",
+    "docs/images/scan-review.png": "eb3713cf193f02e8c0779db399c091856e6b0aa82b204ccf507aaca357b7cc82",
     "docs/images/table-editor.png": "fabc6eba1360bce7d0826ba16cc3d512d559beece7a5df0d01fb582ed1fafb6f",
 }
 PRIVATE_PARTS = {".git", ".gradle", ".idea", "build", "release", "out", "__pycache__", "holdout"}

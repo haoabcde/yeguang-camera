@@ -9,6 +9,15 @@ if (requestedAbis.isEmpty() || !requestedAbis.every { it in ['arm64-v8a', 'x86_6
     throw new GradleException('scanAbis must contain arm64-v8a and/or x86_64')
 }
 
+// Use a matching local JNI build only when explicitly requested. Standard
+// builds (including x86_64) keep using the complete Maven Central package.
+def slimOpenCv = providers.gradleProperty('scanSlimOpenCv').getOrElse('false').toBoolean()
+def slimJni = rootProject.file('build/slim-opencv/out/jni')
+if (slimOpenCv && (requestedAbis != ['arm64-v8a'] ||
+        !new File(slimJni, 'arm64-v8a/libopencv_java4.so').isFile())) {
+    throw new GradleException('Build tools/build_slim_opencv.sh first and use -PscanAbis=arm64-v8a')
+}
+
 configurations {
     alignedCppRuntime {
         canBeConsumed = false
@@ -40,8 +49,8 @@ android {
         applicationId 'com.scandesk.app'
         minSdk 28
         targetSdk 36
-        versionCode 15
-        versionName '1.0.0-rc.15'
+        versionCode 16
+        versionName '1.0.0-rc.16'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
         ndk {
@@ -67,12 +76,14 @@ android {
         dex.useLegacyPackaging = true
         // Prefer the app-provided NDK runtime over the 4 KB runtime in OpenCV 4.11.
         jniLibs.pickFirsts.add('**/libc++_shared.so')
+        if (slimOpenCv) jniLibs.pickFirsts.add('**/libopencv_java4.so')
     }
 
     androidResources {
         noCompress += 'onnx'
     }
 
+    if (slimOpenCv) sourceSets.main.jniLibs.srcDir(slimJni)
     sourceSets.main.jniLibs.srcDir(extractCppRuntime.map { it.destinationDir })
 }
 

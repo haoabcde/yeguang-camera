@@ -43,7 +43,22 @@ final class TableGridView extends View {
     private final ScanUi ui;
     private final CellAction action;
     private final int headerHeight, gutter, defaultHeight, touchSlop;
-    private final int[] x, y;
+    private final int[] x, y, autoWidths;
+    // Bounded, local to this grid. Zoom is applied to the canvas, so text
+    // layout can survive scrolling and pinching without reflowing.
+    private final android.util.LruCache<OfficeTable.Cell, CellLayout> layouts =
+            new android.util.LruCache<>(192);
+    private static final class CellLayout {
+        final String value;
+        final int lines;
+        final StaticLayout layout;
+
+        CellLayout(String value, int lines, StaticLayout layout) {
+            this.value = value;
+            this.lines = lines;
+            this.layout = layout;
+        }
+    }
     private final Paint paint = new Paint();
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Rect bounds = new Rect(), visible = new Rect();
@@ -66,6 +81,7 @@ final class TableGridView extends View {
         headerHeight = ui.dp(44);
         gutter = Math.max(ui.dp(40), Math.round(ui.px(12) * 3.8f));
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        autoWidths = new int[table.columns];
         x = new int[table.columns + 1];
         y = new int[table.rows + 1];
         zoom = table.viewZoom();
@@ -147,7 +163,7 @@ final class TableGridView extends View {
                         : cell.reviewed ? "，已核对" : ""));
                 node.setClassName("android.widget.Button");
                 cellBounds(cell, bounds);
-                bounds.intersect(bodyViewport());
+                if (!bounds.intersect(bodyViewport())) bounds.setEmpty();
                 node.setBoundsInParent(bounds);
                 node.setClickable(true);
                 node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
@@ -211,6 +227,8 @@ final class TableGridView extends View {
     }
 
     void refreshFromModel() {
+        Arrays.fill(autoWidths, 0);
+        layouts.evictAll();
         zoom = table.viewZoom();
         changed = false;
         geometryChanged();
@@ -272,6 +290,7 @@ final class TableGridView extends View {
     private int columnWidth(int column) {
         float explicit = table.columnWidth(column);
         if (explicit > 0) return ui.dp(explicit);
+        if (autoWidths[column] != 0) return autoWidths[column];
         float width = ui.dp(96);
         List<Float> handwritingWidths = new ArrayList<>();
         text.setTextSize(ui.px(14));
@@ -288,10 +307,15 @@ final class TableGridView extends View {
             Collections.sort(handwritingWidths);
             width = Math.max(ui.dp(80), handwritingWidths.get((int) Math.ceil(handwritingWidths.size() * .8) - 1));
         }
-        return Math.min(ui.dp(210), (int) Math.ceil(width));
+        autoWidths[column] = Math.min(ui.dp(210), (int) Math.ceil(width));
+        return autoWidths[column];
     }
 
-    void cellChanged(OfficeTable.Cell cell) { geometryChanged(); }
+    void cellChanged(OfficeTable.Cell cell) {
+        autoWidths[cell.column] = 0;
+        layouts.remove(cell);
+        geometryChanged();
+    }
 
     void reveal(OfficeTable.Cell cell) {
         post(() -> {
@@ -353,37 +377,60 @@ final class TableGridView extends View {
         canvas.drawColor(ScanUi.WHITE);
         canvas.save();
         canvas.scale(zoom, zoom);
-        canvas.getClipBounds(visible);
+        // Hardware display lists may record the entire view. Constrain work
+        // to the viewport of both scrolling parents, including merged cells.
+        if (isAttachedToWindow() && getLocalVisibleRect(visible)) {
+            visible.set((int) (visible.left / zoom), (int) (visible.top / zoom),
+                    (int) Math.ceil(visible.right / zoom), (int) Math.ceil(visible.bottom / zoom));
+        } else canvas.getClipBounds(visible);
         text.setTextSize(ui.px(14));
         text.setColor(ScanUi.INK);
-        for (OfficeTable.Cell cell : table.cells) {
-            bounds.set(x[cell.column], y[cell.row], x[cell.column + cell.width], y[cell.row + cell.height]);
-            if (!Rect.intersects(visible, bounds)) continue;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(cell.row == 0 ? ScanUi.ACCENT_SOFT : ScanUi.WHITE);
-            canvas.drawRect(bounds, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1);
-            paint.setColor(ScanUi.LINE);
-            canvas.drawRect(bounds, paint);
-            if (cell.unreviewed()) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(cell.needsReview ? ScanUi.ACCENT : ScanUi.SECONDARY);
-                canvas.drawCircle(bounds.right - ui.dp(7), bounds.top + ui.dp(7), ui.dp(3), paint);
+        int firstRow = Math.max(0, rowAt(visible.top));
+        int firstColumn = Math.max(0, columnAt(visible.left));
+        for (int row = firstRow; row < table.rows && y[row] < visible.bottom; row++) {
+            for (int col = firstColumn; col < table.columns && x[col] < visible.right; col++) {
+                OfficeTable.Cell cell = table.cell(row, col);
+                if (cell == null || row != Math.max(firstRow, cell.row)
+                        || col != Math.max(firstColumn, cell.column)) continue;
+                drawCell(canvas, cell);
             }
-            text.setTypeface(Typeface.create("sans-serif", cell.row == 0 ? Typeface.BOLD : Typeface.NORMAL));
-            int width = Math.max(1, bounds.width() - ui.dp(22));
-            int lines = Math.max(1, (int) ((bounds.height() - ui.dp(12)) / (text.getFontSpacing() * 1.05f)));
+        }
+        drawRulers(canvas);
+        canvas.restore();
+    }
+
+    private void drawCell(Canvas canvas, OfficeTable.Cell cell) {
+        bounds.set(x[cell.column], y[cell.row], x[cell.column + cell.width], y[cell.row + cell.height]);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(cell.row == 0 ? ScanUi.ACCENT_SOFT : ScanUi.WHITE);
+        canvas.drawRect(bounds, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1);
+        paint.setColor(ScanUi.LINE);
+        canvas.drawRect(bounds, paint);
+        if (cell.unreviewed()) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(cell.needsReview ? ScanUi.ACCENT : ScanUi.SECONDARY);
+            canvas.drawCircle(bounds.right - ui.dp(7), bounds.top + ui.dp(7), ui.dp(3), paint);
+        }
+        if (cell.text.isEmpty()) return;
+        text.setTypeface(cell.row == 0 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        int width = Math.max(1, bounds.width() - ui.dp(22));
+        int lines = Math.max(1, (int) ((bounds.height() - ui.dp(12)) / (text.getFontSpacing() * 1.05f)));
+        CellLayout cached = layouts.get(cell);
+        if (cached == null || cached.layout.getWidth() != width || cached.lines != lines
+                || !cached.value.equals(cell.text)) {
             StaticLayout layout = StaticLayout.Builder.obtain(cell.text, 0, cell.text.length(), text, width)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                     .setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0, 1.05f).build();
-            canvas.save();
-            canvas.clipRect(bounds);
-            canvas.translate(bounds.left + ui.dp(11), bounds.top + Math.max(ui.dp(5), (bounds.height() - layout.getHeight()) / 2f));
-            layout.draw(canvas);
-            canvas.restore();
+            cached = new CellLayout(cell.text, lines, layout);
+            layouts.put(cell, cached);
         }
-        drawRulers(canvas);
+        StaticLayout layout = cached.layout;
+        canvas.save();
+        canvas.clipRect(bounds);
+        canvas.translate(bounds.left + ui.dp(11), bounds.top + Math.max(ui.dp(5), (bounds.height() - layout.getHeight()) / 2f));
+        layout.draw(canvas);
         canvas.restore();
     }
 

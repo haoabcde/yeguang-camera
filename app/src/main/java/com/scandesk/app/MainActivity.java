@@ -360,6 +360,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        contentGeneration++;
         main.removeCallbacks(saveWord);
         if (bookPreviewDialog != null) bookPreviewDialog.dismiss();
         if (toolPreviewDialog != null) toolPreviewDialog.dismiss();
@@ -548,7 +549,9 @@ public final class MainActivity extends ComponentActivity {
             files.addView(homeActions());
         } else {
             fileScroll = scroll;
-            scroll.post(() -> scroll.scrollTo(0, fileOffset));
+            if (fileFilter == FileFilter.PDF || fileFilter == FileFilter.EXPORTS) {
+                scroll.post(() -> scroll.scrollTo(0, fileOffset));
+            }
             if (!selectingFiles) {
                 HorizontalScrollView filters = new HorizontalScrollView(this);
                 filters.setHorizontalScrollBarEnabled(false);
@@ -572,6 +575,9 @@ public final class MainActivity extends ComponentActivity {
                 }
                 filters.addView(options);
                 files.addView(filters);
+                View selectedFilter = options.getChildAt(fileFilter.ordinal());
+                filters.post(() -> filters.scrollTo(Math.max(0,
+                        selectedFilter.getRight() + ui.dp(6) - filters.getWidth()), 0));
                 if (fileFilter == FileFilter.PDF || fileFilter == FileFilter.ALL && !filterByFolder) addPdfLibrary(files);
                 if (fileFilter == FileFilter.EXPORTS) {
                     addExportHistory(files);
@@ -586,34 +592,78 @@ public final class MainActivity extends ComponentActivity {
                 files.addView(category, new LinearLayout.LayoutParams(ui.wrap(), ui.wrap()));
             }
         }
-        List<String> unreadable = new ArrayList<>();
-        List<ScanDocument> scans;
-        try {
-            scans = store.list(unreadable);
-        } catch (IOException failure) {
-            scans = new ArrayList<>();
-            files.addView(ui.text("无法读取本机扫描件", 14, ScanUi.SECONDARY));
-        }
-        if (!unreadable.isEmpty()) files.addView(ui.text(unreadable.size() + " 份扫描件暂时无法读取",
-                14, ScanUi.SECONDARY));
-        if (!home && filterByFolder) scans.removeIf(item -> item.folder != folder);
-        if (!home && fileFilter == FileFilter.REVIEWS) scans.removeIf(item -> !hasReview(item));
-        if (home) {
-            int drafts = 0;
-            for (ScanDocument item : scans) {
-                if (drafts == 2) break;
-                if (!hasReview(item)) continue;
-                if (drafts++ == 0) {
-                    TextView heading = pageSectionHeading("继续处理");
-                    heading.setPadding(0, ui.dp(17), 0, ui.dp(2));
-                    files.addView(heading);
-                }
-                files.addView(libraryRow(item));
+        // Show capture/import controls immediately, even with a large library.
+        int generation = contentGeneration;
+        previews.execute(() -> {
+            if (generation != contentGeneration) return;
+            List<String> unreadable = new ArrayList<>();
+            List<ScanDocument> scans;
+            try {
+                scans = store.list(unreadable);
+            } catch (IOException failure) {
+                main.post(() -> {
+                    if (generation == contentGeneration) files.addView(ui.text("无法读取本机扫描件", 14, ScanUi.SECONDARY));
+                });
+                return;
             }
+            List<LibraryItem> rows = new ArrayList<>();
+            for (ScanDocument scan : scans) {
+                if (generation != contentGeneration) return;
+                rows.add(new LibraryItem(store, scan));
+            }
+            main.post(() -> {
+                if (generation != contentGeneration || isDestroyed()) return;
+                if (!unreadable.isEmpty()) files.addView(ui.text(unreadable.size() + " 份扫描件暂时无法读取",
+                        14, ScanUi.SECONDARY));
+                showLibraryRows(files, rows, home);
+                if (!home) scroll.post(() -> scroll.scrollTo(0, fileOffset));
+            });
+        });
+        return layout;
+    }
+
+    static final class LibraryItem {
+        final ScanDocument scan;
+        String draft;
+        long edited;
+
+        LibraryItem(ScanStore store, ScanDocument scan) {
+            this.scan = scan;
+            for (String key : REVIEW_KEYS) {
+                long time = store.reviewModified(scan, key);
+                if (time > edited) {
+                    edited = time;
+                    draft = key;
+                }
+            }
+        }
+    }
+
+    private void showLibraryRows(LinearLayout files, List<LibraryItem> rows, boolean home) {
+        if (!home && filterByFolder) rows.removeIf(item -> item.scan.folder != folder);
+        if (!home && fileFilter == FileFilter.REVIEWS) {
+            rows.removeIf(item -> item.draft == null);
+            rows.sort((a, b) -> Long.compare(b.edited, a.edited));
+        }
+        if (home) {
+            List<LibraryItem> drafts = rows.stream().filter(item -> item.draft != null)
+                    .sorted((a, b) -> Long.compare(b.edited, a.edited)).limit(2)
+                    .collect(java.util.stream.Collectors.toList());
+            if (!drafts.isEmpty()) {
+                TextView heading = pageSectionHeading("最近校对");
+                heading.setPadding(0, ui.dp(17), 0, ui.dp(2));
+                files.addView(heading);
+                for (LibraryItem item : drafts) files.addView(libraryRow(item, true));
+                rows.removeAll(drafts);
+            }
+            if (rows.isEmpty() && !drafts.isEmpty()) return;
             LinearLayout section = ui.horizontal();
-            section.setPadding(0, ui.dp(drafts > 0 ? 5 : 12), 0, 0);
-            section.addView(pageSectionHeading("最近打开"), new LinearLayout.LayoutParams(0, ui.wrap(), 1));
+            section.setPadding(0, ui.dp(drafts.isEmpty() ? 12 : 5), 0, 0);
+            section.addView(pageSectionHeading("最近扫描"), new LinearLayout.LayoutParams(0, ui.wrap(), 1));
             Button all = ui.quietButton("查看全部", ScanUi.ACCENT, () -> {
+                fileFilter = FileFilter.ALL;
+                filterByFolder = false;
+                fileOffset = 0;
                 screen = Screen.FILES;
                 render();
             });
@@ -622,13 +672,12 @@ public final class MainActivity extends ComponentActivity {
             section.addView(all);
             files.addView(section);
         }
-        if (scans.isEmpty()) {
+        if (rows.isEmpty()) {
             files.addView(ui.text(home ? "拍张纸，或导入已有图片" : "没有符合条件的扫描件", 14, ScanUi.SECONDARY));
         }
-        for (int i = 0; i < (home ? Math.min(3, scans.size()) : scans.size()); i++) {
-            files.addView(libraryRow(scans.get(i)));
+        for (int i = 0; i < (home ? Math.min(3, rows.size()) : rows.size()); i++) {
+            files.addView(libraryRow(rows.get(i), false));
         }
-        return layout;
     }
 
     private void addPdfLibrary(LinearLayout files) {
@@ -721,6 +770,7 @@ public final class MainActivity extends ComponentActivity {
                 files.addView(location);
                 files.addView(ui.rule());
                 previews.execute(() -> {
+                    if (generation != contentGeneration) return;
                     boolean available = canReadOutput(entry.uri);
                     main.post(() -> {
                         if (generation == contentGeneration) {
@@ -1079,7 +1129,8 @@ public final class MainActivity extends ComponentActivity {
         return heading;
     }
 
-    private View libraryRow(ScanDocument item) {
+    private View libraryRow(LibraryItem entry, boolean resume) {
+        ScanDocument item = entry.scan;
         LinearLayout row = ui.horizontal();
         row.setPadding(0, ui.dp(5), 0, ui.dp(5));
         ImageView thumb = new ImageView(this);
@@ -1090,9 +1141,9 @@ public final class MainActivity extends ComponentActivity {
         thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(thumb, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(50)));
         if (!item.pages.isEmpty()) {
-            loadImage(item, item.pages.get(0), false, true, bitmap -> {
+            ScanUi.whenVisible(thumb, () -> loadImage(item, item.pages.get(0), false, true, bitmap -> {
                 if (bitmap != null) thumb.setImageBitmap(bitmap);
-            });
+            }));
         }
         LinearLayout label = ui.vertical();
         label.setPadding(ui.dp(11), ui.dp(3), ui.dp(6), ui.dp(3));
@@ -1104,11 +1155,16 @@ public final class MainActivity extends ComponentActivity {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         label.addView(name);
-        String date = new SimpleDateFormat("M/d HH:mm", Locale.CHINA).format(new Date(item.modifiedAt));
+        String date = new SimpleDateFormat(resume ? "M/d" : "M/d HH:mm", Locale.CHINA)
+                .format(new Date(resume ? entry.edited : item.modifiedAt));
         String detail = item.pages.size() + " 页";
         detail += "  ·  " + date;
-        if (item.folder != ScanDocument.Folder.NONE) detail += "  ·  " + item.folder.label;
-        if (hasReview(item)) detail += "  ·  有识别稿";
+        if (!resume && item.folder != ScanDocument.Folder.NONE) detail += "  ·  " + item.folder.label;
+        if (entry.draft != null) {
+            boolean hand = ScanRecognition.HAND_TABLE.equals(entry.draft) || ScanRecognition.HANDWRITING.equals(entry.draft);
+            if (resume) detail = (hand ? "手写" : "印刷") + " · " + item.pages.size() + " 页 · " + date;
+            else detail += "  ·  " + (hand ? "手写" : "印刷") + (isTableReview(entry.draft) ? "表格" : "文字");
+        }
         TextView metadata = ui.text(detail, 12, ScanUi.SECONDARY);
         metadata.setPadding(0, ui.dp(4), 0, 0);
         label.addView(metadata);
@@ -1128,7 +1184,14 @@ public final class MainActivity extends ComponentActivity {
         label.setOnLongClickListener(select);
         thumb.setOnLongClickListener(select);
         row.addView(label, new LinearLayout.LayoutParams(0, ui.wrap(), 1));
-        if (filePage && selectingFiles) {
+        if (resume) {
+            Button next = ui.quietButton(isTableReview(entry.draft) ? "校对表格" : "校对文字",
+                    ScanUi.ACCENT, () -> resumeDraft(entry));
+            next.setTextSize(13);
+            next.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+            next.setContentDescription(next.getText() + "，" + item.name);
+            row.addView(next);
+        } else if (filePage && selectingFiles) {
             CheckBox picked = new CheckBox(this);
             picked.setContentDescription("选择 " + item.name);
             picked.setChecked(selectedFiles.contains(item.id));
@@ -1370,15 +1433,19 @@ public final class MainActivity extends ComponentActivity {
     private static final String[] REVIEW_KEYS = {ScanRecognition.WORD, ScanRecognition.HANDWRITING,
             ScanRecognition.EXCEL, ScanRecognition.HAND_TABLE};
 
-    private boolean hasReview(ScanDocument scan) {
-        for (String key : REVIEW_KEYS) {
-            try {
-                if (store.loadReview(scan, key) != null || store.reviewIsOutdated(scan, key)) return true;
-            } catch (IOException | org.json.JSONException unreadable) {
-                // A damaged draft does not hide its source document.
-            }
-        }
-        return false;
+    private static boolean isTableReview(String key) {
+        return ScanRecognition.EXCEL.equals(key) || ScanRecognition.HAND_TABLE.equals(key);
+    }
+
+    private void resumeDraft(LibraryItem entry) {
+        if (job != null) return;
+        document = entry.scan;
+        detailReturn = reviewReturn = Screen.LIBRARY;
+        selectedPage = document.pages.isEmpty() ? null : document.pages.get(0).id;
+        clearBatch();
+        // Keep both the outdated-source and legacy OCR quality checks.
+        if (isTableReview(entry.draft)) recognizeTables(entry.draft);
+        else recognizeWord(entry.draft);
     }
 
     private View documentDetail() {
@@ -1443,9 +1510,10 @@ public final class MainActivity extends ComponentActivity {
             TextView caption = ui.text("第 " + number + " 页", 12, ScanUi.SECONDARY);
             caption.setPadding(0, ui.dp(5), 0, 0);
             item.addView(caption);
-            loadImage(document, page, false, true, bitmap -> {
+            ScanDocument owner = document;
+            ScanUi.whenVisible(thumb, () -> loadImage(owner, page, false, true, bitmap -> {
                 if (bitmap != null) thumb.setImageBitmap(bitmap);
-            });
+            }));
             item.setContentDescription("编辑第 " + number + " 页");
             item.setFocusable(true);
             item.setOnClickListener(v -> {
@@ -1464,13 +1532,13 @@ public final class MainActivity extends ComponentActivity {
         boolean hasDraft = false;
         for (String key : REVIEW_KEYS) {
             try {
-                org.json.JSONObject stored = store.loadReview(document, key);
-                boolean older = store.reviewIsOutdated(document, key);
-                if (stored == null && !older) continue;
+                org.json.JSONObject stored = store.readReview(document, key);
+                if (stored == null) continue;
+                boolean older = stored.getLong("revision") != document.revision;
                 boolean table = ScanRecognition.EXCEL.equals(key) || ScanRecognition.HAND_TABLE.equals(key);
                 boolean handwritten = ScanRecognition.HANDWRITING.equals(key) || ScanRecognition.HAND_TABLE.equals(key);
                 String status = older ? " · 原图已更新" : "";
-                if (stored != null && table) {
+                if (!older && table) {
                     long pending = ScanRecognition.TableDraft.from(stored).tables.stream()
                             .flatMap(t -> t.cells.stream()).filter(c -> !c.reviewed).count();
                     if (pending > 0) status = " · " + pending + " 格待核对";
@@ -1898,11 +1966,17 @@ public final class MainActivity extends ComponentActivity {
         state.apply();
     }
 
+    static String previewKey(ScanDocument owner, ScanDocument.Page page, boolean original, boolean thumb) {
+        // Source files are immutable per page ID. A flattened file can be
+        // replaced in place, so keep its document revision in the key.
+        String source = owner.id + "/" + page.id + (page.isFlattened() ? ":flat:" + owner.revision : "");
+        String key = source + ":" + page.rotation + ":" + original + ":" + thumb;
+        return original ? key : key + ":" + java.util.Arrays.toString(page.crop.values()) + ":" + page.filter;
+    }
+
     private void loadImage(ScanDocument owner, ScanDocument.Page page, boolean original, boolean thumb,
             EditorView.ImageResult result) {
-        String key = owner.id + ":" + owner.revision + "/" + page.id + ":" + page.rotation + ":" + original + ":" + thumb;
-        if (!original) key += ":" + page.crop.hashCode() + ":" + page.filter.name();
-        final String cacheKey = key;
+        final String cacheKey = previewKey(owner, page, original, thumb);
         Bitmap cached = images.get(cacheKey);
         if (cached != null) {
             result.loaded(cached);
@@ -1913,9 +1987,15 @@ public final class MainActivity extends ComponentActivity {
             if (generation != contentGeneration || Thread.currentThread().isInterrupted()) return;
             Bitmap loaded;
             try {
-                loaded = original ? ScanImages.source(store.image(owner, page), page.rotation, 1440)
-                        : ScanImages.render(store.image(owner, page), page, thumb ? 220 : 1440);
-                images.put(cacheKey, loaded);
+                loaded = images.get(cacheKey);
+                if (loaded == null) {
+                    loaded = original ? ScanImages.source(store.image(owner, page), page.rotation, 1440)
+                            : ScanImages.render(store.image(owner, page), page, thumb ? 220 : 1440);
+                    if (!Thread.currentThread().isInterrupted()) images.put(cacheKey, loaded);
+                }
+            } catch (OutOfMemoryError full) {
+                images.evictAll();
+                loaded = null;
             } catch (Exception failure) {
                 loaded = null;
             }
@@ -3324,24 +3404,20 @@ public final class MainActivity extends ComponentActivity {
     private void showExportFormats() {
         if (currentPage() == null) return;
         ScanSheet sheet = new ScanSheet(this, ui, "导出扫描件");
-        sheet.option(R.drawable.ic_pdf, "PDF 文档", document.pages.size() + " 页合为一份 PDF",
-                false, this::pdfFormats);
-        sheet.option(R.drawable.ic_image, "校正图片", "导出当前页为 JPG 或 PNG",
-                false, this::imageFormats);
-        sheet.show();
-    }
-
-    private void pdfFormats() {
-        ScanSheet sheet = new ScanSheet(this, ui, "PDF 页面尺寸");
-        boolean a4 = defaultA4();
+        boolean a4 = defaultA4(), png = defaultPng();
+        sheet.detail("全部 " + document.pages.size() + " 页 · 保存为一份 PDF");
         addPdfFormat(sheet, a4, true);
         addPdfFormat(sheet, !a4, false);
+        sheet.add(ui.rule());
+        sheet.detail("仅第 " + (indexOf(currentPage().id) + 1) + " 页 · 保存为图片");
+        addImageFormat(sheet, png, true);
+        addImageFormat(sheet, !png, false);
         sheet.show();
     }
 
     private void addPdfFormat(ScanSheet sheet, boolean a4, boolean preferred) {
         String detail = a4 ? "等比适配，方便打印" : "保留每页的画面比例";
-        sheet.option(a4 ? R.drawable.ic_pdf : R.drawable.ic_image, a4 ? "A4 纸张" : "图片比例",
+        sheet.option(R.drawable.ic_pdf, a4 ? "PDF · A4 纸张" : "PDF · 图片比例",
                 preferred ? "默认 · " + detail : detail, preferred, () -> exportPdf(a4));
     }
 
@@ -3599,7 +3675,7 @@ public final class MainActivity extends ComponentActivity {
         for (String child : children) {
             try {
                 ScanDocument result = store.load(child);
-                if (result == null || !hasReview(result)) continue;
+                if (result == null || new LibraryItem(store, result).draft == null) continue;
                 List<String> numbers = new ArrayList<>();
                 for (int i = 0; i < result.pages.size(); i++) {
                     numbers.add(Integer.toString(originalPageNumber(result, i)));

@@ -35,3 +35,32 @@ python3 tools/qa/apk_size.py --baseline old.apk --candidate new.apk --output bui
 ## rc.15 界面与流程调整
 
 rc.15 ARM64 APK 为 215,922,407 字节，较 rc.14 增加 49,152 字节（48 KiB，约 0.023%）。164 项普通资产与原生库逐项 SHA-256 不变；未增加识别或展平模型。新增代码用于工作模式、任务恢复、文件导航、校对与导出记录，以及相应的界面改进。
+
+## rc.16 ARM64
+
+| 项目 | rc.15 | rc.16 精简构建 |
+| --- | ---: | ---: |
+| 签名 APK 字节 | 215,922,407 | 200,701,747 |
+| OpenCV ARM64 字节 | 22,658,424 | 7,430,688 |
+| 全部原生库字节 | 60,936,176 | 45,708,440 |
+| 五份 ONNX 模型字节 | 145,327,371 | 145,327,371 |
+
+APK 减少 15,220,660 字节，约 7.05%。与 rc.15 比较，变化的普通资产和库只有 OpenCV 的 ARM64 动态库及新增的 HAL 许可说明。五份 ONNX 模型、字符表、ML Kit 模型和其余原生库的 SHA-256 均保持一致。模型继续在 APK 内按原字节映射，首次使用无需联网或额外解压。此处测量下载文件大小，手机安装后的占用还受系统编译、用户文件和缓存影响。
+
+### 重建精简版
+
+保留 Maven 版 OpenCV 4.11.0 的 Java 接口和项目原有的 libc++。使用[上游 4.11.0 源码](https://github.com/opencv/opencv/tree/4.11.0)及 [OpenCV 的 BUILD_LIST 配置](https://docs.opencv.org/4.x/db/d05/tutorial_config_reference.html)编译 core、imgproc、photo 和 Java JNI 绑定。只对 ARM64 显式开启。引入新 OpenCV 模块时，须同步更新构建清单和相应的设备测试。
+
+在常规 Android 构建工具基础上，需有 NDK r28c、CMake 3.31、Ninja、Python 3、NumPy、curl、shasum 和 unzip。首次构建需要获取 OpenCV 源码和上游依赖。脚本会核对下载的 OpenCV 源码压缩包。可用 OPENCV_SOURCE 指向本地已核验的同版本源码目录。
+
+```sh
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+bash tools/build_slim_opencv.sh
+./gradlew -PscanAbis=arm64-v8a -PscanSlimOpenCv=true -PscanTestBuildType=release \
+  :app:assembleRelease :app:assembleReleaseAndroidTest :app:lintRelease
+python3 tools/qa/apk_size.py --baseline previous.apk \
+  --candidate app/build/outputs/apk/release/app-release-unsigned.apk \
+  --slim-opencv build/slim-opencv/out/jni/arm64-v8a/libopencv_java4.so
+```
+
+核验工具默认仍要求普通资产和原生库全部相同。提供 `--slim-opencv` 时，它还会核对 APK 内的 OpenCV 是否与指定的本机构建文件完全相同，以及 HAL 声明是否与项目内文件相同。未指定 Gradle 精简参数时仍使用标准 Maven 构建，适合开发及 x86_64 模拟器。签名后的文件大小会与未签名 APK 略有差异。

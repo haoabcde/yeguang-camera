@@ -179,6 +179,16 @@ final class ChineseOcr implements AutoCloseable {
         }
     }
 
+    // ORT returns an owned heap copy. Paddle reads it synchronously inside
+    // the session result scope. Never expose padding from sliced buffers.
+    static float[] scoreArray(FloatBuffer scores) {
+        if (scores.hasArray() && scores.arrayOffset() + scores.position() == 0
+                && scores.remaining() == scores.array().length) return scores.array();
+        float[] copy = new float[scores.remaining()];
+        scores.duplicate().get(copy);
+        return copy;
+    }
+
     String handwriting(Mat crop) throws IOException, OrtException {
         Pair<String, Float> result = handwritingResult(crop, false);
         return result.getSecond() >= .50f ? result.getFirst().trim() : "";
@@ -208,9 +218,7 @@ final class ChineseOcr implements AutoCloseable {
             if (shape.length != 3 || shape[0] != 1 || shape[2] != CLASS_COUNT) {
                 throw new IOException("手写识别模型与字符表不匹配");
             }
-            FloatBuffer buffer = output.getFloatBuffer();
-            float[] scores = new float[buffer.remaining()];
-            buffer.get(scores);
+            float[] scores = ChineseOcr.scoreArray(output.getFloatBuffer());
             for (float score : scores) {
                 if (!Float.isFinite(score)) throw new IOException("识别输出异常，请重试");
             }

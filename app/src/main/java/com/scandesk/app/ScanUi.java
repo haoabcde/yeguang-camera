@@ -19,6 +19,33 @@ import android.widget.TextView;
 import java.util.Locale;
 
 final class ScanUi {
+    // Off-screen pages should never queue behind the selected preview.
+    static void whenVisible(View target, Runnable load) {
+        class Pending implements View.OnAttachStateChangeListener, android.view.ViewTreeObserver.OnPreDrawListener {
+            final android.graphics.Rect visible = new android.graphics.Rect();
+
+            @Override public void onViewAttachedToWindow(View view) {
+                view.getViewTreeObserver().addOnPreDrawListener(this);
+            }
+
+            @Override public void onViewDetachedFromWindow(View view) {
+                view.getViewTreeObserver().removeOnPreDrawListener(this);
+            }
+
+            @Override public boolean onPreDraw() {
+                if (target.getLocalVisibleRect(visible)) {
+                    target.getViewTreeObserver().removeOnPreDrawListener(this);
+                    target.removeOnAttachStateChangeListener(this);
+                    load.run();
+                }
+                return true;
+            }
+        }
+        Pending pending = new Pending();
+        target.addOnAttachStateChangeListener(pending);
+        if (target.isAttachedToWindow()) pending.onViewAttachedToWindow(target);
+    }
+
     static final int WHITE = 0xfff8f7f3;
     static final int PAPER = 0xffffffff;
     static final int INK = 0xff292824;

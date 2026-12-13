@@ -432,8 +432,7 @@ final class ScanRecognition {
                 }
                 String value = String.join("  ", cells).trim();
                 output.add(value);
-                bounds.intersect(bands.get(i));
-                numberAnchor(numbers, value, bounds, image);
+                if (bounds.intersect(bands.get(i))) numberAnchor(numbers, value, bounds, image);
             }
         }
     }

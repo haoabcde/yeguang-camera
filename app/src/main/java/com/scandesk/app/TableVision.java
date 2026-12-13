@@ -215,7 +215,7 @@ final class TableVision {
                 android.graphics.Rect bounds = tokenBounds(candidate);
                 int padding = Math.max(5, medianHeight(candidate) / 2);
                 bounds.inset(-padding, -padding);
-                bounds.intersect(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                if (!bounds.intersect(0, 0, bitmap.getWidth(), bitmap.getHeight())) continue;
                 if (bounds.width() >= bitmap.getWidth() * .75f && bounds.height() >= bitmap.getHeight() * .70f) {
                     // A tightly framed table already has regional evidence. Keep blank edge cells and rules.
                     bounds.set(0, 0, bitmap.getWidth(), bitmap.getHeight());

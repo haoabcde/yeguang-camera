@@ -1,42 +1,88 @@
-# 页光相机
+<div align="center">
+  <img src="app/src/main/res/drawable-nodpi/yeguang_launcher_art.png" width="80" alt="">
+  <h1>页光相机</h1>
+  <p><strong>纸稿扫成 PDF，清单转成 Excel</strong></p>
+  <p>Android 9+ · 离线识别印刷与手写稿</p>
+  <p>
+    <a href="https://github.com/haoabcde/yeguang-camera/releases/download/v1.0.0-rc.16/YeguangCamera-1.0.0-rc.16-arm64.apk"><strong>下载 APK (rc.16)</strong></a> ·
+    <a href="https://github.com/haoabcde/yeguang-camera/releases">版本</a> ·
+    <a href="https://github.com/haoabcde/yeguang-camera/releases/download/v1.0.0-rc.16/editable-table-example.xlsx">Excel 示例</a>
+  </p>
+</div>
 
-页光相机是一款在 Android 手机上处理文档的扫描工具。拍下一页纸，或从相册选取一叠图片，可以校正纸张边角、减淡阴影、调整页序，再生成 PDF。中文印刷稿、手写稿和表格也可以先对照原图校对，再导出为可编辑的 Word 或 Excel 文件。
+<br>
 
-![在 Android 上校对合成采购单](docs/images/table-editor.png)
+<p align="center">
+  <a href="docs/images/scan-corners.png"><img src="docs/images/scan-corners.png" width="31%" alt="拖动四个角，框选倾斜的采购清单"></a>&nbsp;
+  <a href="docs/images/scan-enhanced.png"><img src="docs/images/scan-enhanced.png" width="31%" alt="校正透视并提亮纸面，保留红色印章"></a>&nbsp;
+  <a href="docs/images/scan-review.png"><img src="docs/images/scan-review.png" width="31%" alt="在手机上校对识别出的 13 行 6 列表格"></a>
+</p>
+<p align="center"><sub>四角裁切　→　画质增强　→　表格校对</sub></p>
 
-## 使用
+## 从照片到 Excel
 
-**安装**　从最新版本的附件中下载 ARM64 APK，适用于 Android 9 及以上的 ARM64 手机。[下载页光相机](https://github.com/haoabcde/yeguang-camera/releases)
+将这张[示例采购单](app/src/androidTest/assets/printed-table.jpg)保存到手机，试试把它转成一张 13 行、6 列的表格。
 
-rc.13 保留全部功能与原始离线模型，ARM64 APK 从 231.7 MB 精简至 215.9 MB。下载大小与安装后的占用分别测量，详见[体积核验](docs/apk-size.md)。
+1. **导入照片**　在首页点「导入照片」，选取采购单。拖动四个角对齐纸边，点「应用裁切」。在「增强」里调整画质，再保存文档。
+2. **提取表格**　在文档详情里点「提取表格」→「印刷」。双指缩放表格，拖动列标或行号的边界调整大小。
+3. **对照原图**　点「看原图」，检查编号、单位和金额。第三张截图里，「1000 枚」被读成了 `1000$`。点 `C9` 就能改正。
+4. **导出 Excel**　点右上角「导出 Excel」，选好保存位置，得到可继续编辑的 `.xlsx` 文件。
 
-rc.14 在转 Excel 前明确选择印刷或手写/混合模式，按页检查识别质量；明显不可靠时保留原图和旧稿，提示重试，不直接保存新表格。模型体量保持，详见[识别质量说明](docs/recognition-quality.md)。
+> 手写清单请在拍摄前选「提取表格」→「手写或混合」。先核对存疑项，列没对齐时可在校对菜单里按原图调整分列。识别结果明显不可靠时，应用会提示重试，并保留原图和已有校对稿。[了解识别限制](docs/recognition-quality.md)
 
-rc.15 将拍摄目的前置：在相机选择扫描文件、扫描证件、提取文字、提取表格或扫码。文件、文字、表格默认连拍，点右下角缩略图进入逐页裁切；编辑后按当前任务保存或识别。底部「首页 / 文件 / 工具」分别处理新任务、已有资料和专项工具。
+## 常用功能
 
-相机选择手写表格后：拍照或导入照片 → 右下角进入批次编辑 → 调整各页四角 → 提取表格 → 对照原图校对 → 导出 Excel。已有 PDF 转 Word/Excel 放在工具中，先校对再导出。详情可重开已有识别稿，重新识别先预览候选，不覆盖人工修改。
+在首页点「拍照扫描」，拍前就能选模式。已有照片或 PDF，可以直接打开「工具」。
 
-| 手头的材料 | 在应用中可以做什么 |
+| 入口 | 操作 |
 | --- | --- |
-| 合同、资料或书页 | 单页或连续拍摄，拍前提示暗光、反光、移动及纸边；导入多张图片，调边、旋转、增强、整理页序，生成一个 PDF 或一张长图。单页书页可先对照预览曲面展平结果，应用后仍可恢复原稿。 |
-| 有阴影的纸张、翻拍的显示屏 | 纸面可减淡阴影、增强字迹。屏幕文稿可单独处理常见的彩色摩尔纹。 |
-| 中文印刷稿、手写便条 | 选择文字或手写识别，对照原稿改字，保存校对结果，导出 DOCX。 |
-| 单据、手写清单 | 提取单元格，检查金额、编号与前导零；印刷表格结合格线与结构模型还原行列和合并格。手写结果保留原图位置，支持逐项确认、候选修正和按原图分列，导出 XLSX。表格可双指缩放、拖动行高列宽，显示设置随校对稿保存。 |
-| 已有 PDF | 导入并阅读、旋转、重排、合并或拆分页面，也能取出图片、添加水印或签名图样。 |
-| 已保存的扫描件 | 在本机按文档名、已识别正文或已校对的编号搜索，并回到命中页。 |
+| 相机 → 扫描文件 | 默认连拍。点右下角缩略图，长按拖动调整页序，合成一份 PDF。 |
+| 相机 → 扫描证件 | 分别拍摄正反面，合在一页预览。 |
+| 相机 → 提取文字 | 选择印刷或手写，对照原稿改字，导出 Word。 |
+| 相机 → 提取表格 | 对照照片检查分列、编号和金额，导出 Excel。 |
+| 相机 → 扫码 | 拍下二维码读取内容。已有截图可用「工具」里的「读二维码」。 |
+| 工具 → 文档增强 | 减淡纸面阴影，提亮背景，让字迹更清晰。 |
+| 工具 → 书页处理 | 拆分对开页，或预览书页展平效果。应用后仍可恢复原稿。 |
+| 工具 → PDF | 合并、拆分、调整页序或压缩文件，也可转成图片、Word 或 Excel。 |
+| 文件 → 搜索 | 按文件名、已识别的正文或编号查找，回到命中页或单元格。 |
 
-中文识别与增强在本机执行，模型随应用安装，首次识别也能离线完成。手写连笔、遮挡、反光及复杂表格可能导致错字、漏行或错列。处理证件号、金额等关键信息时，可在校对页直接查看原图。
+**原件和校对稿保存在手机上。** 识别模型随应用安装，第一次使用也可以离线。需要备份或换机时，请先把重要文件导出到应用之外。
+
+## 下载与版本
+
+**[下载页光相机 rc.16 · ARM64 APK · 200.7 MB](https://github.com/haoabcde/yeguang-camera/releases/download/v1.0.0-rc.16/YeguangCamera-1.0.0-rc.16-arm64.apk)**　[版本说明](https://github.com/haoabcde/yeguang-camera/releases/tag/v1.0.0-rc.16) · [SHA-256 校验文件](https://github.com/haoabcde/yeguang-camera/releases/download/v1.0.0-rc.16/SHA256SUMS.txt)
+
+适用于 Android 9 及以上的 ARM64 手机。此预发布版沿用开发验收签名，已安装同签名旧版的用户可直接覆盖更新。
+
+本版比上一版少下载 **15.2 MB**，完整保留离线识别和书页展平模型。首页可以继续校对草稿，调整大表格的行高和列宽更流畅。导出时可在同一面板选择整份 PDF 或当前页图片。[体积对比与构建说明](docs/apk-size.md#rc16-arm64)
+
+rc.16 在 Android 16 ARM64 模拟器上通过了 **150 项测试**。20 张印刷表格和 6 份手写样本的输出与上一版一致。不同手机的相机表现和处理速度仍需真机验证。[查看测试方法与结果](docs/validation.md)
 
 ## 本地构建
 
-安装 JDK 17、Android SDK Platform 36 与 Build Tools 36.0.0，配置 `JAVA_HOME` 和 `ANDROID_HOME`，在项目根目录执行以下命令。
+准备 JDK 17、Android SDK Platform 36 和 Build Tools 36.0.0，设置 `JAVA_HOME` 与 `ANDROID_HOME`，在项目根目录运行以下命令。
 
 ```sh
 ./gradlew :app:assembleDebug
 ```
 
-调试 APK 输出至 `app/build/outputs/apk/debug/`。默认包含 ARM64 和 x86_64，指定 `-PscanAbis=arm64-v8a` 可仅构建手机版。首次构建需要下载 Gradle 与 Android 依赖。
+调试包位于 `app/build/outputs/apk/debug/`，默认包含 ARM64 和 x86_64。首次构建需要联网下载依赖。
 
-[Android 验证方法](docs/validation.md) · [扫描功能调研](docs/quark-research.md) · [项目许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [应用内附许可证](app/src/main/assets/licenses/)
+<details>
+<summary>仅构建 ARM64 手机版本，或在设备上运行测试</summary>
 
-安装包为验收版，使用开发验收签名；不同机型的相机与长表性能仍需实测。
+```sh
+# 仅打包 ARM64 架构
+./gradlew -PscanAbis=arm64-v8a :app:assembleDebug
+
+# 连接手机或启动模拟器后运行
+./gradlew :app:connectedDebugAndroidTest
+```
+
+要复现 200.7 MB 的精简版，还需[从源码编译 OpenCV 的指定模块](docs/apk-size.md#rc16-arm64)。部分测试需要另行准备[外部样张](docs/validation.md)。
+
+</details>
+
+---
+
+[产品设计](design/产品页面与功能架构.md)　·　[扫描功能调研](docs/quark-research.md)　·　[Apache 2.0 许可证](LICENSE)　·　[第三方组件与模型](THIRD_PARTY_NOTICES.md)

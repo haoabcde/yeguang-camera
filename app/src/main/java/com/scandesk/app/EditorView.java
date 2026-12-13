@@ -293,9 +293,9 @@ final class EditorView extends LinearLayout {
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         labelParams.bottomMargin = ui.dp(3);
         card.addView(label, labelParams);
-        controller.load(item, false, true, bitmap -> {
+        ScanUi.whenVisible(image, () -> controller.load(item, false, true, bitmap -> {
             if (bitmap != null) image.setImageBitmap(bitmap);
-        });
+        }));
         return card;
     }
 

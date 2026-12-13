@@ -32,10 +32,19 @@ def main():
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--slim-opencv", type=Path, metavar="LIB",
+                        help="Check the ARM64 OpenCV replacement against this local build and the bundled HAL notice")
     args = parser.parse_args()
     before, after = inspect(args.baseline), inspect(args.candidate)
     names = set(before["preserved"]) | set(after["preserved"])
     changed = sorted(name for name in names if before["preserved"].get(name) != after["preserved"].get(name))
+    expected = {}
+    if args.slim_opencv:
+        notice = Path(__file__).resolve().parents[2] / "app/src/main/assets/licenses/opencv-hal.txt"
+        expected = {"lib/arm64-v8a/libopencv_java4.so": hashlib.sha256(args.slim_opencv.read_bytes()).hexdigest(),
+                    "assets/licenses/opencv-hal.txt": hashlib.sha256(notice.read_bytes()).hexdigest()}
+    unexpected = sorted(set(changed) - set(expected) |
+                        {name for name, digest in expected.items() if after["preserved"].get(name) != digest})
     profiles = set(before["compilation_profiles"]) | set(after["compilation_profiles"])
     changed_profiles = sorted(name for name in profiles
                               if before["compilation_profiles"].get(name) != after["compilation_profiles"].get(name))
@@ -44,7 +53,8 @@ def main():
               "saved_percent": round(saved * 100 / before["apk_bytes"], 3),
               "changed_assets_or_native": changed,
               "changed_compilation_profiles": changed_profiles,
-              "note": "R8 regenerates ART profiles to match optimized DEX. All other assets/native libraries must match. Installed AppBytes is a separate measurement; this is not a functional test."}
+              "verified_replacements": expected, "unexpected": unexpected,
+              "note": "R8 regenerates ART profiles. Only explicitly supplied replacements may differ. Installed AppBytes and functionality require separate checks."}
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -52,8 +62,8 @@ def main():
                       "saved_bytes": saved, "saved_percent": report["saved_percent"],
                       "compared_assets_and_native": len(names), "changed_assets_or_native": changed,
                       "regenerated_compilation_profiles": changed_profiles}, ensure_ascii=False))
-    if changed:
-        raise SystemExit("Assets or native libraries changed; this APK does not meet the preservation check")
+    if unexpected:
+        raise SystemExit("Unexpected asset or library changes: " + ", ".join(unexpected))
 
 
 if __name__ == "__main__":
